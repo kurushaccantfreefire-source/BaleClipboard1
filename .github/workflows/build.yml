@@ -47,38 +47,51 @@ jobs:
           import android.os.Bundle;
           import android.content.*;
           import android.content.pm.*;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
           import android.provider.Settings;
           import android.view.*;
           import android.widget.*;
           import java.util.*;
           public class MainActivity extends Activity {
-            LinearLayout root, list; TextView status; boolean choosing=false;
+            LinearLayout root; TextView status; boolean choosing=false;
+            int bg=0xff101827, panel=0xff202d40, accent=0xff54d6b1, white=0xfff4f7fc, muted=0xffaebed0;
+            int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
             SharedPreferences prefs(){return getSharedPreferences("messages",0);}
-            public void onCreate(Bundle b){super.onCreate(b); home();}
-            LinearLayout base(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,32,24,16);return l;}
-            Button button(String text,Runnable action){Button b=new Button(this);b.setText(text);b.setOnClickListener(v->action.run());return b;}
-            void home(){choosing=false;root=base();setContentView(root);
-              TextView title=new TextView(this);title.setText("Notification Clipboard");title.setTextSize(25);root.addView(title);
-              root.addView(button("دسترسی اعلان‌ها (تنظیمات اندروید)",()->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
-              root.addView(button("انتخاب برنامه‌ها",()->choose()));
-              root.addView(button("کپی آخرین پیام",()->{String s=prefs().getString("latest","");if(s.isEmpty()) Toast.makeText(this,"پیامی ذخیره نشده",0).show();else {((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Notification",s));Toast.makeText(this,"کپی شد",0).show();}}));
-              status=new TextView(this);status.setTextSize(16);root.addView(status);
-              View space=new View(this);root.addView(space,new LinearLayout.LayoutParams(-1,0,1));
-              LinearLayout foot=new LinearLayout(this);foot.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-              TextView left=new TextView(this);left.setText("مجی عشق");left.setGravity(3);foot.addView(left,new LinearLayout.LayoutParams(0,-2,1));
-              TextView right=new TextView(this);right.setText("سازنده : Kurosh");right.setGravity(5);foot.addView(right,new LinearLayout.LayoutParams(0,-2,1));root.addView(foot);refresh();
+            GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
+            TextView label(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);return t;}
+            void pad(View v,int n){v.setPadding(dp(n),dp(n),dp(n),dp(n));}
+            void bold(TextView t){t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);}
+            void init(){root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(bg);root.setPadding(dp(16),dp(20),dp(16),dp(12));setContentView(root);getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);}
+            void gap(LinearLayout l,int n){View v=new View(this);l.addView(v,-1,dp(n));}
+            void action(String s,boolean primary,Runnable run){Button v=new Button(this);v.setAllCaps(false);v.setText(s);v.setTextSize(17);v.setTextColor(primary?bg:white);v.setBackgroundTintList(null);v.setBackground(shape(primary?accent:panel,16));v.setOnClickListener(w->run.run());root.addView(v,-1,dp(54));gap(root,10);}
+            void footer(){LinearLayout f=new LinearLayout(this);f.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);TextView l=label("مجی عشق",14,muted);l.setGravity(3);f.addView(l,new LinearLayout.LayoutParams(0,-2,1));TextView r=label("سازنده : Kurosh",14,muted);r.setGravity(5);f.addView(r,new LinearLayout.LayoutParams(0,-2,1));root.addView(f);}
+            public void onCreate(Bundle b){super.onCreate(b);home();}
+            void home(){choosing=false;init();TextView t=label("Notification Clipboard",25,white);bold(t);root.addView(t);gap(root,6);
+              root.addView(label("کپی اعلان‌های برنامه‌های انتخابی",15,muted));gap(root,22);
+              action("دسترسی اعلان‌ها",false,()->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+              action("انتخاب برنامه‌ها",true,()->choose());
+              action("کپی آخرین پیام",false,()->{String s=prefs().getString("latest","");if(s.isEmpty())Toast.makeText(this,"پیامی ذخیره نشده",0).show();else{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Notification",s));Toast.makeText(this,"کپی شد",0).show();}});
+              gap(root,10);status=label("",16,white);pad(status,16);status.setBackground(shape(panel,18));root.addView(status);refresh();
+              root.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1));footer();
             }
-            void refresh(){if(status!=null)status.setText("آخرین اعلان انتخاب‌شده: "+prefs().getString("latest","هنوز دریافت نشده")+"\nبرنامه‌های انتخاب‌شده: "+prefs().getStringSet("selected",Collections.emptySet()).size());}
+            void refresh(){if(status!=null)status.setText("آخرین اعلان:\n"+prefs().getString("latest","هنوز دریافت نشده")+"\n\nبرنامه‌های انتخاب‌شده: "+prefs().getStringSet("selected",Collections.emptySet()).size());}
             protected void onResume(){super.onResume();if(!choosing)refresh();}
-            void choose(){choosing=true;root=base();setContentView(root);root.addView(button("بازگشت",()->home()));
-              TextView h=new TextView(this);h.setText("برنامه‌هایی که اعلانشان کپی شود را انتخاب کنید");root.addView(h);
-              ScrollView scroll=new ScrollView(this);root.addView(scroll);list=new LinearLayout(this);list.setOrientation(1);scroll.addView(list);
+            void choose(){choosing=true;init();TextView h=label("انتخاب برنامه‌ها",24,white);bold(h);root.addView(h);gap(root,6);
+              root.addView(label("برای کپی اعلان، برنامه را انتخاب کنید",14,muted));gap(root,12);
+              ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout list=new LinearLayout(this);list.setOrientation(1);scroll.addView(list);
               PackageManager pm=getPackageManager();Intent i=new Intent(Intent.ACTION_MAIN);i.addCategory(Intent.CATEGORY_LAUNCHER);
               List<ResolveInfo> apps=pm.queryIntentActivities(i,0);Collections.sort(apps,new ResolveInfo.DisplayNameComparator(pm));Set<String> seen=new HashSet<>();
               for(ResolveInfo a:apps){String p=a.activityInfo.packageName;if(p.equals(getPackageName())||!seen.add(p))continue;
-                CheckBox c=new CheckBox(this);c.setText(a.loadLabel(pm)+"\n"+p);c.setChecked(prefs().getStringSet("selected",Collections.emptySet()).contains(p));
-                c.setOnCheckedChangeListener((v,on)->{Set<String> set=new HashSet<>(prefs().getStringSet("selected",Collections.emptySet()));if(on)set.add(p);else set.remove(p);prefs().edit().putStringSet("selected",set).apply();});list.addView(c);
+                LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);pad(row,12);row.setBackground(shape(panel,18));
+                ImageView icon=new ImageView(this);icon.setImageDrawable(a.loadIcon(pm));row.addView(icon,dp(54),dp(54));row.addView(new View(this),dp(14),1);
+                TextView name=label(a.loadLabel(pm).toString(),20,white);bold(name);name.setGravity(Gravity.CENTER_VERTICAL);row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+                CheckBox c=new CheckBox(this);c.setButtonTintList(android.content.res.ColorStateList.valueOf(accent));c.setChecked(prefs().getStringSet("selected",Collections.emptySet()).contains(p));
+                c.setOnCheckedChangeListener((v,on)->{Set<String> set=new HashSet<>(prefs().getStringSet("selected",Collections.emptySet()));if(on)set.add(p);else set.remove(p);prefs().edit().putStringSet("selected",set).apply();});
+                row.addView(c);row.setOnClickListener(v->c.setChecked(!c.isChecked()));list.addView(row);gap(list,8);
               }
+              gap(root,8);action("تأیید و بازگشت",true,()->home());footer();
             }
             public void onBackPressed(){if(choosing)home();else super.onBackPressed();}
           }
