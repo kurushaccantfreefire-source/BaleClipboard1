@@ -35,6 +35,7 @@ jobs:
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+          <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
           <application android:label="Bale Clipboard" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
           <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
           <service android:name=".Listener" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
@@ -42,18 +43,44 @@ jobs:
           EOF
           cat > app/src/main/java/ir/baleclipboard/MainActivity.java <<'EOF'
           package ir.baleclipboard;
-          import android.app.Activity;
+          import android.app.*;
           import android.os.Bundle;
           import android.content.*;
+          import android.content.pm.*;
           import android.provider.Settings;
+          import android.view.*;
           import android.widget.*;
+          import java.util.*;
           public class MainActivity extends Activity {
-            public void onCreate(Bundle b) { super.onCreate(b);
-              LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(32,48,32,32);
-              TextView t=new TextView(this); t.setText("Bale Clipboard\nدسترسی اعلان‌ها را فعال کنید. کپی خودکار ممکن است به دلیل محدودیت اندروید کار نکند."); t.setTextSize(20); l.addView(t);
-              Button a=new Button(this); a.setText("دسترسی اعلان‌ها"); a.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))); l.addView(a);
-              Button c=new Button(this); c.setText("کپی آخرین پیام"); c.setOnClickListener(v->{String s=getSharedPreferences("messages",0).getString("latest",""); if(s.isEmpty()) Toast.makeText(this,"پیامی ذخیره نشده",0).show(); else ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Bale",s));}); l.addView(c); setContentView(l);
+            LinearLayout root, list; TextView status; boolean choosing=false;
+            SharedPreferences prefs(){return getSharedPreferences("messages",0);}
+            public void onCreate(Bundle b){super.onCreate(b); home();}
+            LinearLayout base(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,32,24,16);return l;}
+            Button button(String text,Runnable action){Button b=new Button(this);b.setText(text);b.setOnClickListener(v->action.run());return b;}
+            void home(){choosing=false;root=base();setContentView(root);
+              TextView title=new TextView(this);title.setText("Notification Clipboard");title.setTextSize(25);root.addView(title);
+              root.addView(button("دسترسی اعلان‌ها (تنظیمات اندروید)",()->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+              root.addView(button("انتخاب برنامه‌ها",()->choose()));
+              root.addView(button("کپی آخرین پیام",()->{String s=prefs().getString("latest","");if(s.isEmpty()) Toast.makeText(this,"پیامی ذخیره نشده",0).show();else {((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Notification",s));Toast.makeText(this,"کپی شد",0).show();}}));
+              status=new TextView(this);status.setTextSize(16);root.addView(status);
+              View space=new View(this);root.addView(space,new LinearLayout.LayoutParams(-1,0,1));
+              LinearLayout foot=new LinearLayout(this);foot.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+              TextView left=new TextView(this);left.setText("مجی عشق");left.setGravity(3);foot.addView(left,new LinearLayout.LayoutParams(0,-2,1));
+              TextView right=new TextView(this);right.setText("سازنده : Kurosh");right.setGravity(5);foot.addView(right,new LinearLayout.LayoutParams(0,-2,1));root.addView(foot);refresh();
             }
+            void refresh(){if(status!=null)status.setText("آخرین اعلان انتخاب‌شده: "+prefs().getString("latest","هنوز دریافت نشده")+"\nبرنامه‌های انتخاب‌شده: "+prefs().getStringSet("selected",Collections.emptySet()).size());}
+            protected void onResume(){super.onResume();if(!choosing)refresh();}
+            void choose(){choosing=true;root=base();setContentView(root);root.addView(button("بازگشت",()->home()));
+              TextView h=new TextView(this);h.setText("برنامه‌هایی که اعلانشان کپی شود را انتخاب کنید");root.addView(h);
+              ScrollView scroll=new ScrollView(this);root.addView(scroll);list=new LinearLayout(this);list.setOrientation(1);scroll.addView(list);
+              PackageManager pm=getPackageManager();Intent i=new Intent(Intent.ACTION_MAIN);i.addCategory(Intent.CATEGORY_LAUNCHER);
+              List<ResolveInfo> apps=pm.queryIntentActivities(i,0);Collections.sort(apps,new ResolveInfo.DisplayNameComparator(pm));Set<String> seen=new HashSet<>();
+              for(ResolveInfo a:apps){String p=a.activityInfo.packageName;if(p.equals(getPackageName())||!seen.add(p))continue;
+                CheckBox c=new CheckBox(this);c.setText(a.loadLabel(pm)+"\n"+p);c.setChecked(prefs().getStringSet("selected",Collections.emptySet()).contains(p));
+                c.setOnCheckedChangeListener((v,on)->{Set<String> set=new HashSet<>(prefs().getStringSet("selected",Collections.emptySet()));if(on)set.add(p);else set.remove(p);prefs().edit().putStringSet("selected",set).apply();});list.addView(c);
+              }
+            }
+            public void onBackPressed(){if(choosing)home();else super.onBackPressed();}
           }
           EOF
           cat > app/src/main/java/ir/baleclipboard/Listener.java <<'EOF'
@@ -62,19 +89,19 @@ jobs:
           import android.app.Notification;
           import android.os.Bundle;
           import android.content.*;
+          import java.util.*;
           public class Listener extends NotificationListenerService {
-            public void onNotificationPosted(StatusBarNotification n) {
-              String p=n.getPackageName();
-              if(!p.equals("ir.nasim") && !p.equals("ir.nasim.bale") && !p.equals("ir.nasim.messenger")) return;
-              Bundle e=n.getNotification().extras; if(e==null) return;
+            public void onNotificationPosted(StatusBarNotification n){
+              SharedPreferences prefs=getSharedPreferences("messages",0);
+              if(!prefs.getStringSet("selected",Collections.emptySet()).contains(n.getPackageName()))return;
+              Bundle e=n.getNotification().extras;if(e==null)return;
               CharSequence t=e.getCharSequence(Notification.EXTRA_BIG_TEXT);
-              if(t==null) t=e.getCharSequence(Notification.EXTRA_TEXT);
-              if(t==null || t.length()==0) return;
-              String s=t.toString(); getSharedPreferences("messages",0).edit().putString("latest",s).apply();
-              try { ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Bale",s)); } catch(Exception ignored) {}
+              if(t==null||t.length()==0)t=e.getCharSequence(Notification.EXTRA_TEXT);
+              if(t==null||t.length()==0)return;
+              String s=t.toString();prefs.edit().putString("latest",s).apply();
+              try{((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Notification",s));}catch(Exception ignored){}
             }
           }
-          EOF
       - run: gradle :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
