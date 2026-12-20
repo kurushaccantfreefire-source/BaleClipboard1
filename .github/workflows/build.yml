@@ -1,0 +1,83 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Prepare project
+        run: |
+          mkdir -p app/src/main/java/ir/baleclipboard
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "BaleClipboard"
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+            namespace 'ir.baleclipboard'
+            compileSdk 35
+            defaultConfig { applicationId 'ir.baleclipboard'; minSdk 26; targetSdk 33; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+          <application android:label="Bale Clipboard" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+          <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+          <service android:name=".Listener" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service>
+          </application></manifest>
+          EOF
+          cat > app/src/main/java/ir/baleclipboard/MainActivity.java <<'EOF'
+          package ir.baleclipboard;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.content.*;
+          import android.provider.Settings;
+          import android.widget.*;
+          public class MainActivity extends Activity {
+            public void onCreate(Bundle b) { super.onCreate(b);
+              LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(32,48,32,32);
+              TextView t=new TextView(this); t.setText("Bale Clipboard\nدسترسی اعلان‌ها را فعال کنید. کپی خودکار ممکن است به دلیل محدودیت اندروید کار نکند."); t.setTextSize(20); l.addView(t);
+              Button a=new Button(this); a.setText("دسترسی اعلان‌ها"); a.setOnClickListener(v->startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))); l.addView(a);
+              Button c=new Button(this); c.setText("کپی آخرین پیام"); c.setOnClickListener(v->{String s=getSharedPreferences("messages",0).getString("latest",""); if(s.isEmpty()) Toast.makeText(this,"پیامی ذخیره نشده",0).show(); else ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Bale",s));}); l.addView(c); setContentView(l);
+            }
+          }
+          EOF
+          cat > app/src/main/java/ir/baleclipboard/Listener.java <<'EOF'
+          package ir.baleclipboard;
+          import android.service.notification.*;
+          import android.app.Notification;
+          import android.os.Bundle;
+          import android.content.*;
+          public class Listener extends NotificationListenerService {
+            public void onNotificationPosted(StatusBarNotification n) {
+              String p=n.getPackageName();
+              if(!p.equals("ir.nasim") && !p.equals("ir.nasim.bale") && !p.equals("ir.nasim.messenger")) return;
+              Bundle e=n.getNotification().extras; if(e==null) return;
+              CharSequence t=e.getCharSequence(Notification.EXTRA_BIG_TEXT);
+              if(t==null) t=e.getCharSequence(Notification.EXTRA_TEXT);
+              if(t==null || t.length()==0) return;
+              String s=t.toString(); getSharedPreferences("messages",0).edit().putString("latest",s).apply();
+              try { ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Bale",s)); } catch(Exception ignored) {}
+            }
+          }
+          EOF
+      - run: gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BaleClipboard-APK
+          path: app/build/outputs/apk/debug/*.apk
